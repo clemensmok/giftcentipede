@@ -199,12 +199,23 @@ function renderHostControls(roundId, session, host) {
   });
   startBtn.disabled = !host.canStart;
 
-  return el("div", { className: "stack" }, [
+  return el("div", { className: "stack", "data-host-lobby": "1" }, [
     el("p", { className: "muted", text: "你是主持人。開始之後，你都只會在輪到自己時見到送禮對象。" }),
     el("div", { className: "linkbox", text: shareUrl }),
     copyBtn,
     startBtn,
   ]);
+}
+
+function updateHostLobby(host) {
+  const lobby = app.querySelector("[data-host-lobby]");
+  if (!lobby) return false;
+  const startBtn = lobby.querySelector("button.gold");
+  if (startBtn) {
+    startBtn.disabled = !host.canStart;
+    startBtn.textContent = host.canStart ? "截止報名並開始" : "至少 3 人才能開始";
+  }
+  return true;
 }
 
 function renderMe(me, roundId, session, isHost = false) {
@@ -219,7 +230,7 @@ function renderMe(me, roundId, session, isHost = false) {
           ? "等人齊之後，撳上面「截止報名並開始」。重新整理都不會失去身份。"
           : "等主持人截止報名並開始。重新整理都不會失去身份。",
       }),
-      nameList(me.participantNames || [])
+      el("div", { "data-me-names": "1" }, [nameList(me.participantNames || [])])
     );
   } else if (me.status === "completed") {
     const rows = Array.isArray(me.results) ? me.results : [];
@@ -284,7 +295,7 @@ function renderMe(me, roundId, session, isHost = false) {
     );
   }
 
-  return el("div", { className: "stack" }, blocks);
+  return el("div", { className: "stack", "data-me-panel": "1" }, blocks);
 }
 
 let pollTimer = null;
@@ -305,17 +316,30 @@ async function renderRound() {
       const session = loadSession(roundId);
       const nodes = [];
 
+      let host = null;
       if (session?.hostToken) {
-        const host = await api(`/api/rounds/${roundId}/host`, { token: session.hostToken });
-        if (host.status === "registering") {
-          nodes.push(renderHostControls(roundId, session, host));
-        }
+        host = await api(`/api/rounds/${roundId}/host`, { token: session.hostToken });
       }
 
       if (session?.participantToken) {
         const me = await api(`/api/rounds/${roundId}/me`, {
           token: session.participantToken,
         });
+        if (
+          me.status === "registering" &&
+          app.querySelector("[data-host-lobby]") &&
+          app.querySelector("[data-me-panel]")
+        ) {
+          if (host) updateHostLobby(host);
+          const namesBox = app.querySelector("[data-me-names]");
+          if (namesBox) {
+            namesBox.replaceChildren(nameList(me.participantNames || []));
+          }
+          return;
+        }
+        if (host?.status === "registering") {
+          nodes.push(renderHostControls(roundId, session, host));
+        }
         nodes.push(renderMe(me, roundId, session, Boolean(session.hostToken)));
       } else {
         renderJoin(round, roundId);
