@@ -111,6 +111,15 @@ function renderHome() {
 }
 
 function renderJoin(round, roundId) {
+  const closed = round.status !== "registering";
+  const existingInput = document.getElementById("joinName");
+  const existingForm = app.querySelector("[data-join-form]");
+  if (!closed && existingInput && existingForm) {
+    const namesBox = existingForm.querySelector("[data-join-names]");
+    if (namesBox) namesBox.replaceChildren(nameList(round.participantNames || []));
+    return;
+  }
+
   const nameInput = el("input", {
     id: "joinName",
     maxlength: "20",
@@ -140,16 +149,15 @@ function renderJoin(round, roundId) {
     },
   });
 
-  const closed = round.status !== "registering";
   setView([
-    el("div", { className: "stack" }, [
+    el("div", { className: "stack", "data-join-form": "1" }, [
       el("p", {
         className: "muted",
         text: closed
           ? "這個回合已經開始，不能再加入。"
           : "輸入你的名字加入。請用自己的電話，不要共用。",
       }),
-      nameList(round.participantNames || []),
+      el("div", { "data-join-names": "1" }, [nameList(round.participantNames || [])]),
       closed ? null : el("label", { for: "joinName", text: "你的名字" }),
       closed ? null : nameInput,
       error,
@@ -214,12 +222,20 @@ function renderMe(me, roundId, session, isHost = false) {
       nameList(me.participantNames || [])
     );
   } else if (me.status === "completed") {
+    const rows = Array.isArray(me.results) ? me.results : [];
     blocks.push(
-      el("div", { className: "reveal" }, [
-        el("div", { className: "who", text: "全部人都已送出" }),
-        el("div", { className: "target", text: "蜈蚣完成" }),
-      ]),
-      el("p", { className: "muted", text: "每個人只見過自己那一步，沒有公開全部分配。" })
+      el("p", { className: "muted", text: "全部人都已送出。以下是今次全部分配：" }),
+      el(
+        "div",
+        { className: "results" },
+        rows.map((row) =>
+          el("div", { className: "result-row" }, [
+            el("span", { className: "result-giver", text: row.giver }),
+            el("span", { className: "result-arrow", text: "→" }),
+            el("span", { className: "result-receiver", text: row.receiver }),
+          ])
+        )
+      )
     );
   } else if (me.yourTurn) {
     const remembered = me.targetName;

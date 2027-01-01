@@ -170,6 +170,78 @@ describe("shared gift chain", () => {
       token: participantToken,
     });
     assert.equal(done.body.status, "completed");
+    assert.equal(Array.isArray(done.body.results), true);
+    assert.equal(done.body.results.length, people.length);
+  });
+
+  it("reveals every pairing to each participant only after the chain finishes", async () => {
+    const created = await api(base, "/api/rounds", {
+      method: "POST",
+      body: { hostName: "阿明" },
+    });
+    const { roundId, hostToken, participantToken } = created.body;
+    const mei = await api(base, `/api/rounds/${roundId}/join`, {
+      method: "POST",
+      body: { name: "阿美" },
+    });
+    const keung = await api(base, `/api/rounds/${roundId}/join`, {
+      method: "POST",
+      body: { name: "阿強" },
+    });
+    await api(base, `/api/rounds/${roundId}/start`, {
+      method: "POST",
+      token: hostToken,
+    });
+
+    const people = [
+      { name: "阿明", token: participantToken },
+      { name: "阿美", token: mei.body.participantToken },
+      { name: "阿強", token: keung.body.participantToken },
+    ];
+
+    const during = await api(base, `/api/rounds/${roundId}/me`, {
+      token: participantToken,
+    });
+    assert.equal(during.body.results, undefined);
+
+    for (let i = 0; i < people.length; i++) {
+      let giver;
+      for (const person of people) {
+        const view = await api(base, `/api/rounds/${roundId}/me`, {
+          token: person.token,
+        });
+        assert.equal(view.body.results, undefined);
+        if (view.body.yourTurn) giver = person;
+      }
+      assert.ok(giver);
+      const given = await api(base, `/api/rounds/${roundId}/given`, {
+        method: "POST",
+        token: giver.token,
+      });
+      assert.equal(given.status, 200);
+    }
+
+    const expectedNames = new Set(people.map((p) => p.name));
+    for (const person of people) {
+      const done = await api(base, `/api/rounds/${roundId}/me`, {
+        token: person.token,
+      });
+      assert.equal(done.body.status, "completed");
+      assert.equal(Array.isArray(done.body.results), true);
+      assert.equal(done.body.results.length, 3);
+      const givers = new Set(done.body.results.map((row) => row.giver));
+      const receivers = new Set(done.body.results.map((row) => row.receiver));
+      assert.deepEqual(givers, expectedNames);
+      assert.deepEqual(receivers, expectedNames);
+      for (const row of done.body.results) {
+        assert.notEqual(row.giver, row.receiver);
+      }
+    }
+
+    const stranger = await api(base, `/api/rounds/${roundId}`);
+    assert.equal(stranger.body.results, undefined);
+    const noToken = await api(base, `/api/rounds/${roundId}/me`);
+    assert.equal(noToken.status, 401);
   });
 
   it("does not unlock the next person until 已送出", async () => {

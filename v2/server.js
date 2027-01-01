@@ -188,6 +188,13 @@ export function createApp({ dataDir }) {
       view.targetName = round.assignment[participant.name];
     }
 
+    if (round.status === "completed" && round.assignment) {
+      view.results = round.participants.map((person) => ({
+        giver: person.name,
+        receiver: round.assignment[person.name],
+      }));
+    }
+
     return view;
   }
 
