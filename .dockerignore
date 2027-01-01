@@ -1,0 +1,5 @@
+.git
+.gitignore
+*.md
+v2/data
+v2/node_modules

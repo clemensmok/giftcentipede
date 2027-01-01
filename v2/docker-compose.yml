@@ -1,0 +1,27 @@
+# 版本 2：多人共用回合
+# 瀏覽器打開 http://<NAS-IP>:8089
+# 改埠：PORT=8090 docker compose up -d --build
+# 回合資料存在 named volume，重新整理或重啟 container 都不會丟。
+
+services:
+  giftcentipede-v2:
+    build: .
+    image: giftcentipede-v2:latest
+    container_name: giftcentipede-v2
+    ports:
+      - "${PORT:-8089}:8089"
+    environment:
+      PORT: "8089"
+      DATA_DIR: /data
+    volumes:
+      - giftcentipede-v2-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8089/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  giftcentipede-v2-data:
