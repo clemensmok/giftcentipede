@@ -1,0 +1,319 @@
+const app = document.getElementById("app");
+const storageKey = (roundId) => `giftcentipede:v2:${roundId}`;
+
+function loadSession(roundId) {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey(roundId)) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function saveSession(roundId, session) {
+  localStorage.setItem(storageKey(roundId), JSON.stringify(session));
+}
+
+function currentRoundId() {
+  const match = location.pathname.match(/^\/r\/([^/]+)/);
+  return match ? match[1] : null;
+}
+
+async function api(path, { method = "GET", token, body } = {}) {
+  const headers = { Accept: "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(data.error || "發生錯誤");
+    error.status = res.status;
+    throw error;
+  }
+  return data;
+}
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "className") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on") && typeof value === "function") {
+      node.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (value !== undefined && value !== null) {
+      node.setAttribute(key, value);
+    }
+  }
+  for (const child of children) {
+    if (child) node.appendChild(child);
+  }
+  return node;
+}
+
+function setView(nodes) {
+  app.replaceChildren(...nodes);
+}
+
+function nameList(names) {
+  return el(
+    "div",
+    { className: "names" },
+    names.map((name) => el("span", { className: "chip", text: name }))
+  );
+}
+
+function renderHome() {
+  const nameInput = el("input", {
+    id: "hostName",
+    maxlength: "20",
+    placeholder: "例如：阿明",
+    autocomplete: "nickname",
+  });
+  const error = el("p", { className: "error" });
+  const button = el("button", {
+    className: "gold",
+    text: "建立回合",
+    onClick: async () => {
+      error.textContent = "";
+      button.disabled = true;
+      try {
+        const created = await api("/api/rounds", {
+          method: "POST",
+          body: { hostName: nameInput.value },
+        });
+        saveSession(created.roundId, {
+          hostToken: created.hostToken,
+          participantToken: created.participantToken,
+        });
+        location.href = created.sharePath;
+      } catch (err) {
+        error.textContent = err.message;
+        button.disabled = false;
+      }
+    },
+  });
+
+  setView([
+    el("div", { className: "stack" }, [
+      el("p", {
+        className: "muted",
+        text: "建立之後，將連結傳俾朋友。大家用自己電話打開、輸入自己個名。主持人開始之後，每次只得一個人見到自己要送俾邊個。",
+      }),
+      el("label", { for: "hostName", text: "你的名字" }),
+      nameInput,
+      error,
+      button,
+    ]),
+  ]);
+}
+
+function renderJoin(round, roundId) {
+  const nameInput = el("input", {
+    id: "joinName",
+    maxlength: "20",
+    placeholder: "輸入你的名字",
+    autocomplete: "nickname",
+  });
+  const error = el("p", { className: "error" });
+  const button = el("button", {
+    className: "primary",
+    text: "加入回合",
+    onClick: async () => {
+      error.textContent = "";
+      button.disabled = true;
+      try {
+        const joined = await api(`/api/rounds/${roundId}/join`, {
+          method: "POST",
+          body: { name: nameInput.value },
+        });
+        const session = loadSession(roundId) || {};
+        session.participantToken = joined.participantToken;
+        saveSession(roundId, session);
+        await renderRound();
+      } catch (err) {
+        error.textContent = err.message;
+        button.disabled = false;
+      }
+    },
+  });
+
+  const closed = round.status !== "registering";
+  setView([
+    el("div", { className: "stack" }, [
+      el("p", {
+        className: "muted",
+        text: closed
+          ? "這個回合已經開始，不能再加入。"
+          : "輸入你的名字加入。請用自己的電話，不要共用。",
+      }),
+      nameList(round.participantNames || []),
+      closed ? null : el("label", { for: "joinName", text: "你的名字" }),
+      closed ? null : nameInput,
+      error,
+      closed ? null : button,
+    ]),
+  ]);
+}
+
+function renderHostControls(roundId, session, host) {
+  const shareUrl = `${location.origin}/r/${roundId}`;
+  const copyBtn = el("button", {
+    className: "ghost",
+    text: "複製分享連結",
+    onClick: async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        copyBtn.textContent = "已複製";
+      } catch {
+        copyBtn.textContent = "請長按下面連結複製";
+      }
+    },
+  });
+  const startBtn = el("button", {
+    className: "gold",
+    text: host.canStart ? "截止報名並開始" : "至少 3 人才能開始",
+    onClick: async () => {
+      startBtn.disabled = true;
+      try {
+        await api(`/api/rounds/${roundId}/start`, {
+          method: "POST",
+          token: session.hostToken,
+        });
+        await renderRound();
+      } catch (err) {
+        startBtn.disabled = false;
+        alert(err.message);
+      }
+    },
+  });
+  startBtn.disabled = !host.canStart;
+
+  return el("div", { className: "stack" }, [
+    el("p", { className: "muted", text: "你是主持人。開始之後，你都只會在輪到自己時見到送禮對象。" }),
+    el("div", { className: "linkbox", text: shareUrl }),
+    copyBtn,
+    startBtn,
+  ]);
+}
+
+function renderMe(me, roundId, session, isHost = false) {
+  const blocks = [];
+
+  if (me.status === "registering") {
+    blocks.push(
+      el("p", { className: "muted", text: `你已報名：${me.name}` }),
+      el("p", {
+        className: "muted",
+        text: isHost
+          ? "等人齊之後，撳上面「截止報名並開始」。重新整理都不會失去身份。"
+          : "等主持人截止報名並開始。重新整理都不會失去身份。",
+      }),
+      nameList(me.participantNames || [])
+    );
+  } else if (me.status === "completed") {
+    blocks.push(
+      el("div", { className: "reveal" }, [
+        el("div", { className: "who", text: "全部人都已送出" }),
+        el("div", { className: "target", text: "蜈蚣完成" }),
+      ]),
+      el("p", { className: "muted", text: "每個人只見過自己那一步，沒有公開全部分配。" })
+    );
+  } else if (me.yourTurn) {
+    const remembered = me.targetName;
+    if (remembered) {
+      const sessionNow = loadSession(roundId) || session;
+      sessionNow.myTarget = remembered;
+      saveSession(roundId, sessionNow);
+    }
+    const giveBtn = el("button", {
+      className: "gold",
+      text: "已送出",
+      onClick: async () => {
+        giveBtn.disabled = true;
+        try {
+          await api(`/api/rounds/${roundId}/given`, {
+            method: "POST",
+            token: session.participantToken,
+          });
+          await renderRound();
+        } catch (err) {
+          giveBtn.disabled = false;
+          alert(err.message);
+        }
+      },
+    });
+    blocks.push(
+      el("div", { className: "reveal" }, [
+        el("div", { className: "who", text: `${me.name}，你要送禮俾` }),
+        el("div", { className: "target", text: remembered || "" }),
+      ]),
+      el("p", { className: "muted", text: "送出之後先撳「已送出」。下一個人要等你確認，先會見到自己的對象。" }),
+      giveBtn
+    );
+  } else if (me.alreadyGave) {
+    const mine = (loadSession(roundId) || {}).myTarget;
+    blocks.push(
+      el("p", { className: "muted", text: "你已確認送出。" }),
+      mine
+        ? el("p", { className: "muted", text: `你記得自己要送俾：${mine}` })
+        : el("p", { className: "muted", text: "請等候其他人完成。" })
+    );
+  } else {
+    blocks.push(
+      el("p", { className: "muted", text: `${me.name}，未輪到你。` }),
+      el("p", { className: "muted", text: "上一個人確認已送出之後，如果你係收禮嗰位，就會輪到你。" })
+    );
+  }
+
+  return el("div", { className: "stack" }, blocks);
+}
+
+let pollTimer = null;
+
+async function renderRound() {
+  const roundId = currentRoundId();
+  if (!roundId) {
+    renderHome();
+    return;
+  }
+
+  try {
+    const round = await api(`/api/rounds/${roundId}`);
+    const session = loadSession(roundId);
+    const nodes = [];
+
+    if (session?.hostToken) {
+      const host = await api(`/api/rounds/${roundId}/host`, { token: session.hostToken });
+      if (host.status === "registering") {
+        nodes.push(renderHostControls(roundId, session, host));
+      }
+    }
+
+    if (session?.participantToken) {
+      const me = await api(`/api/rounds/${roundId}/me`, {
+        token: session.participantToken,
+      });
+      nodes.push(renderMe(me, roundId, session, Boolean(session.hostToken)));
+    } else {
+      renderJoin(round, roundId);
+      return;
+    }
+
+    setView(nodes);
+  } catch (err) {
+    setView([el("p", { className: "error", text: err.message })]);
+  }
+}
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(() => {
+    if (currentRoundId()) renderRound();
+  }, 2500);
+}
+
+renderRound();
+startPolling();

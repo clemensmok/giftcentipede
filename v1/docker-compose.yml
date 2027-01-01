@@ -1,0 +1,20 @@
+# 版本 1：原版單機抽籤頁
+# 瀏覽器打開 http://<NAS-IP>:8088
+# 改埠：PORT=8888 docker compose up -d --build
+
+services:
+  giftcentipede-v1:
+    build:
+      context: ..
+      dockerfile: v1/Dockerfile
+    image: giftcentipede-v1:latest
+    container_name: giftcentipede-v1
+    ports:
+      - "${PORT:-8088}:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
