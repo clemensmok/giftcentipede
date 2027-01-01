@@ -21,5 +21,6 @@ describe("backup original page", () => {
     assert.match(html, /<title>禮物人型蜈蚣<\/title>/);
     assert.match(html, /<h1>禮物人型蜈蚣<\/h1>/);
     assert.equal(html.includes("人型禮物蜈蚣"), false);
+    assert.equal(html.includes("輪住揭曉，一人一步"), false);
   });
 });

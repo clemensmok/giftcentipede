@@ -248,6 +248,35 @@ function renderMe(me, roundId, session, isHost = false) {
         )
       )
     );
+    if (isHost && session.hostToken) {
+      const resetBtn = el("button", {
+        className: "ghost",
+        text: "重新開始",
+        onClick: async () => {
+          resetBtn.disabled = true;
+          try {
+            await api(`/api/rounds/${roundId}/reset`, {
+              method: "POST",
+              token: session.hostToken,
+            });
+            const sessionNow = loadSession(roundId) || session;
+            delete sessionNow.myTarget;
+            saveSession(roundId, sessionNow);
+            await renderRound();
+          } catch (err) {
+            resetBtn.disabled = false;
+            alert(err.message);
+          }
+        },
+      });
+      blocks.push(
+        el("p", {
+          className: "muted",
+          text: "重新開始會保留而家呢班人同同一條連結，方便再開一輪。",
+        }),
+        resetBtn
+      );
+    }
   } else if (me.yourTurn) {
     const remembered = me.targetName;
     if (remembered) {

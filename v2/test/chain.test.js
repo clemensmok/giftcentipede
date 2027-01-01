@@ -244,6 +244,91 @@ describe("shared gift chain", () => {
     assert.equal(noToken.status, 401);
   });
 
+  it("lets only the host reset a completed round without hiding results beforehand", async () => {
+    const created = await api(base, "/api/rounds", {
+      method: "POST",
+      body: { hostName: "阿明" },
+    });
+    const { roundId, hostToken, participantToken } = created.body;
+    const mei = await api(base, `/api/rounds/${roundId}/join`, {
+      method: "POST",
+      body: { name: "阿美" },
+    });
+    const keung = await api(base, `/api/rounds/${roundId}/join`, {
+      method: "POST",
+      body: { name: "阿強" },
+    });
+    const tokens = [
+      participantToken,
+      mei.body.participantToken,
+      keung.body.participantToken,
+    ];
+
+    const early = await api(base, `/api/rounds/${roundId}/reset`, {
+      method: "POST",
+      token: hostToken,
+    });
+    assert.equal(early.status, 409);
+
+    await api(base, `/api/rounds/${roundId}/start`, {
+      method: "POST",
+      token: hostToken,
+    });
+
+    const drawnReset = await api(base, `/api/rounds/${roundId}/reset`, {
+      method: "POST",
+      token: hostToken,
+    });
+    assert.equal(drawnReset.status, 409);
+
+    for (let i = 0; i < tokens.length; i++) {
+      let giverToken = null;
+      for (const token of tokens) {
+        const view = await api(base, `/api/rounds/${roundId}/me`, { token });
+        if (view.body.yourTurn) giverToken = token;
+      }
+      assert.ok(giverToken);
+      const given = await api(base, `/api/rounds/${roundId}/given`, {
+        method: "POST",
+        token: giverToken,
+      });
+      assert.equal(given.status, 200);
+    }
+
+    const beforeReset = await api(base, `/api/rounds/${roundId}/me`, {
+      token: mei.body.participantToken,
+    });
+    assert.equal(beforeReset.body.status, "completed");
+    assert.equal(beforeReset.body.results.length, 3);
+
+    const participantReset = await api(base, `/api/rounds/${roundId}/reset`, {
+      method: "POST",
+      token: mei.body.participantToken,
+    });
+    assert.equal(participantReset.status, 401);
+
+    const stillComplete = await api(base, `/api/rounds/${roundId}/me`, {
+      token: mei.body.participantToken,
+    });
+    assert.equal(stillComplete.body.status, "completed");
+    assert.equal(stillComplete.body.results.length, 3);
+
+    const reset = await api(base, `/api/rounds/${roundId}/reset`, {
+      method: "POST",
+      token: hostToken,
+    });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.body.status, "registering");
+    assert.deepEqual(reset.body.participantNames, ["阿明", "阿美", "阿強"]);
+
+    const afterReset = await api(base, `/api/rounds/${roundId}/me`, {
+      token: mei.body.participantToken,
+    });
+    assert.equal(afterReset.body.status, "registering");
+    assert.equal(afterReset.body.results, undefined);
+    assert.deepEqual(afterReset.body.participantNames, ["阿明", "阿美", "阿強"]);
+  });
+
   it("does not unlock the next person until 已送出", async () => {
     const created = await api(base, "/api/rounds", {
       method: "POST",

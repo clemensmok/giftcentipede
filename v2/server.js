@@ -309,6 +309,24 @@ export function createApp({ dataDir }) {
       return;
     }
 
+    if (req.method === "POST" && parts[3] === "reset") {
+      if (!isHost(round, token)) {
+        send(res, 401, { error: "需要主持人身份" });
+        return;
+      }
+      if (round.status !== "completed") {
+        send(res, 409, { error: "要等今次交換完成先可以重新開始" });
+        return;
+      }
+      round.status = "registering";
+      round.assignment = null;
+      round.currentGiver = null;
+      round.given = [];
+      await persist();
+      send(res, 200, hostView(round));
+      return;
+    }
+
     if (req.method === "POST" && parts[3] === "start") {
       if (!isHost(round, token)) {
         send(res, 401, { error: "需要主持人身份" });
