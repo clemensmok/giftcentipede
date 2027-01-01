@@ -413,12 +413,8 @@ async function renderRound() {
         const me = await api(`/api/rounds/${roundId}/me`, {
           token: session.participantToken,
         });
-        if (
-          me.status === "registering" &&
-          app.querySelector("[data-host-lobby]") &&
-          app.querySelector("[data-me-panel]")
-        ) {
-          if (host) updateHostLobby(host);
+        if (me.status === "registering" && app.querySelector("[data-me-panel]")) {
+          if (host && app.querySelector("[data-host-lobby]")) updateHostLobby(host);
           const namesBox = app.querySelector("[data-me-names]");
           if (namesBox) {
             namesBox.replaceChildren(nameList(me.participantNames || []));
