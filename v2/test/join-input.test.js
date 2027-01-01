@@ -69,7 +69,7 @@ describe("join name input", () => {
       await page.type("#joinName", "阿美", { delay: 40 });
       assert.equal(await page.$eval("#joinName", (el) => el.value), "阿美");
 
-      await new Promise((resolve) => setTimeout(resolve, 2800));
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       assert.equal(
         await page.$eval("#joinName", (el) => el.value),
         "阿美",

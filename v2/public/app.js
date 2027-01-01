@@ -288,48 +288,61 @@ function renderMe(me, roundId, session, isHost = false) {
 }
 
 let pollTimer = null;
+let renderInFlight = null;
 
 async function renderRound() {
-  const roundId = currentRoundId();
-  if (!roundId) {
-    renderHome();
-    return;
-  }
+  while (renderInFlight) await renderInFlight;
 
-  try {
-    const round = await api(`/api/rounds/${roundId}`);
-    const session = loadSession(roundId);
-    const nodes = [];
-
-    if (session?.hostToken) {
-      const host = await api(`/api/rounds/${roundId}/host`, { token: session.hostToken });
-      if (host.status === "registering") {
-        nodes.push(renderHostControls(roundId, session, host));
-      }
-    }
-
-    if (session?.participantToken) {
-      const me = await api(`/api/rounds/${roundId}/me`, {
-        token: session.participantToken,
-      });
-      nodes.push(renderMe(me, roundId, session, Boolean(session.hostToken)));
-    } else {
-      renderJoin(round, roundId);
+  renderInFlight = (async () => {
+    const roundId = currentRoundId();
+    if (!roundId) {
+      renderHome();
       return;
     }
 
-    setView(nodes);
-  } catch (err) {
-    setView([el("p", { className: "error", text: err.message })]);
+    try {
+      const round = await api(`/api/rounds/${roundId}`);
+      const session = loadSession(roundId);
+      const nodes = [];
+
+      if (session?.hostToken) {
+        const host = await api(`/api/rounds/${roundId}/host`, { token: session.hostToken });
+        if (host.status === "registering") {
+          nodes.push(renderHostControls(roundId, session, host));
+        }
+      }
+
+      if (session?.participantToken) {
+        const me = await api(`/api/rounds/${roundId}/me`, {
+          token: session.participantToken,
+        });
+        nodes.push(renderMe(me, roundId, session, Boolean(session.hostToken)));
+      } else {
+        renderJoin(round, roundId);
+        return;
+      }
+
+      setView(nodes);
+    } catch (err) {
+      setView([el("p", { className: "error", text: err.message })]);
+    }
+  })();
+
+  try {
+    await renderInFlight;
+  } finally {
+    renderInFlight = null;
   }
 }
 
-function startPolling() {
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(() => {
-    if (currentRoundId()) renderRound();
-  }, 2500);
+async function pollLoop() {
+  try {
+    if (currentRoundId()) await renderRound();
+  } finally {
+    pollTimer = setTimeout(pollLoop, 1000);
+  }
 }
 
-renderRound();
-startPolling();
+renderRound().finally(() => {
+  pollTimer = setTimeout(pollLoop, 1000);
+});

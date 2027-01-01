@@ -46,7 +46,7 @@ describe("next player unlock timing", () => {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  it("lets the next player see their turn within the existing poll window", async (t) => {
+  it("lets the next player see their turn sooner than the old 2.5s poll window", async (t) => {
     const puppeteer = await loadPuppeteer();
     if (!puppeteer) {
       t.skip("puppeteer-core is not available");
@@ -69,6 +69,7 @@ describe("next player unlock timing", () => {
 
       const host = await fresh();
       await host.goto(base, { waitUntil: "networkidle0" });
+      await host.waitForSelector("#hostName");
       await host.type("#hostName", "阿明");
       await Promise.all([
         host.waitForNavigation({ waitUntil: "networkidle0" }),
@@ -122,11 +123,22 @@ describe("next player unlock timing", () => {
       const before = await next.page.$eval("#app", (el) => el.innerText);
       assert.equal(before.includes("你要送禮俾"), false);
 
+      let mePolls = 0;
+      next.page.on("request", (req) => {
+        if (req.url().includes("/me")) mePolls += 1;
+      });
+      const pollsBefore = mePolls;
+      const pollWaitStarted = Date.now();
+      while (mePolls === pollsBefore && Date.now() - pollWaitStarted < 4000) {
+        await sleep(20);
+      }
+      assert.ok(mePolls > pollsBefore, "next player page did not poll");
+
       const clickedAt = Date.now();
       await giver.page.click("button.gold");
 
       let delayMs = null;
-      while (Date.now() - clickedAt < 3500) {
+      while (Date.now() - clickedAt < 2000) {
         const text = await next.page.$eval("#app", (el) => el.innerText);
         if (text.includes("你要送禮俾") && text.includes("已送出")) {
           delayMs = Date.now() - clickedAt;
@@ -137,11 +149,25 @@ describe("next player unlock timing", () => {
 
       assert.notEqual(delayMs, null, "next player never saw their turn");
       assert.ok(
-        delayMs <= 3000,
-        `next player waited ${delayMs}ms, longer than the 2.5s poll window`
+        delayMs < 2500,
+        `next player waited ${delayMs}ms, not sooner than the old 2.5s window`
+      );
+      assert.ok(
+        delayMs <= 1600,
+        `next player waited ${delayMs}ms, longer than about 1 second`
       );
     } finally {
       await browser.close();
     }
+  });
+
+  it("does not start a new status poll until the previous one finishes", async () => {
+    const source = await (await import("node:fs/promises")).readFile(
+      new URL("../public/app.js", import.meta.url),
+      "utf8"
+    );
+    assert.equal(source.includes("setInterval"), false);
+    assert.match(source, /setTimeout\(pollLoop, 1000\)/);
+    assert.match(source, /await renderRound\(\)/);
   });
 });
